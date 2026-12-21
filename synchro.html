@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gollé — Essais E3 et E4 (synchronisation)</title>
+<style>
+  :root { --vert:#137333; --rouge:#b3261e; --orange:#b45309; --gris:#5f6368; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 16px; max-width: 640px; margin-inline: auto; color: #202124; background: #fafafa; line-height: 1.45; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  .bandeau { background: #fff4e5; border: 1px solid #f5c26b; padding: 8px 10px; border-radius: 8px; font-size: .9rem; margin-bottom: 12px; }
+  section { background: #fff; border: 1px solid #e0e0e0; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  label { display: block; font-size: .9rem; margin-top: 8px; color: var(--gris); }
+  input { width: 100%; box-sizing: border-box; font-size: 1rem; padding: 10px; border: 1px solid #bbb; border-radius: 8px; }
+  button { font-size: 1rem; padding: 12px; margin: 6px 0 0; width: 100%; border-radius: 8px; border: 1px solid #888; background: #f1f3f4; cursor: pointer; }
+  button.principal { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+  button.discret { font-size: .9rem; padding: 8px; }
+  .etat { font-size: 1.05rem; font-weight: 600; padding: 10px; border-radius: 8px; margin-top: 8px; }
+  .ok { background: #e6f4ea; color: var(--vert); }
+  .attente { background: #fff4e5; color: var(--orange); }
+  .refus { background: #fce8e6; color: var(--rouge); }
+  .neutre { background: #f1f3f4; color: var(--gris); }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: 8px; }
+  td, th { padding: 6px 4px; border-bottom: 1px solid #eee; text-align: left; }
+  td.m { text-align: right; white-space: nowrap; }
+  #journal { white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; background: #202124; color: #e8eaed; padding: 10px; border-radius: 8px; max-height: 260px; overflow: auto; }
+  details summary { cursor: pointer; color: var(--gris); }
+  .petit { font-size: .85rem; color: var(--gris); }
+</style>
+</head>
+<body>
+<h1>Gollé — Essais E3 et E4</h1>
+<div class="bandeau"><b>Version expérimentale. Données fictives uniquement.</b> Cette page est indépendante de l'application Gollé. Elle sert seulement à vérifier l'envoi sans perte ni doublon (E3) et la récupération sur un autre appareil (E4).</div>
+
+<section id="secProjet">
+  <h2>1. Projet d'essai</h2>
+  <div id="projetResume" class="petit"></div>
+  <details id="projetDetails">
+    <summary>Régler l'adresse et la clé publique</summary>
+    <p class="petit">Collez seulement l'adresse du projet et la clé <b>publique</b> (elle commence par <code>sb_publishable_</code>). Jamais une clé secrète.</p>
+    <label for="url">Adresse du projet</label>
+    <input id="url" placeholder="https://xxxx.supabase.co" autocomplete="off">
+    <label for="cle">Clé publique</label>
+    <input id="cle" placeholder="sb_publishable_..." autocomplete="off">
+    <button id="bProjet">Enregistrer le projet</button>
+  </details>
+</section>
+
+<section id="secCompte">
+  <h2>2. Compte</h2>
+  <div id="compteEtat" class="etat neutre">Non connecté</div>
+  <div id="formConnexion">
+    <label for="ident">Numéro (chiffres seulement)</label>
+    <input id="ident" inputmode="numeric" placeholder="770000001" autocomplete="off">
+    <label for="mdp">Mot de passe</label>
+    <input id="mdp" type="password" autocomplete="off">
+    <button id="bConnexion" class="principal">Se connecter</button>
+  </div>
+  <button id="bDeconnexion" class="discret" hidden>Se déconnecter</button>
+</section>
+
+<section id="secCarnet">
+  <h2>3. Client E3 (A)</h2>
+  <div id="synchroEtat" class="etat neutre">—</div>
+  <div id="soldeLocal" class="etat neutre">Solde sur cet appareil : —</div>
+  <label for="montant">Montant de la dette (FCFA)</label>
+  <input id="montant" inputmode="numeric" value="5000">
+  <button id="bAjouter" class="principal">Enregistrer la dette</button>
+  <button id="bEnvoyer">Envoyer maintenant</button>
+  <button id="bVerifier">Vérifier en ligne</button>
+  <div id="verifEtat" class="etat neutre" hidden></div>
+  <table><thead><tr><th>Opération</th><th class="m">Montant</th><th>État</th></tr></thead><tbody id="liste"></tbody></table>
+</section>
+
+<section id="secTech">
+  <h2>4. Vérifications techniques</h2>
+  <button id="bPerdre">Enregistrer et envoyer en perdant la réponse</button>
+  <p class="petit">Enregistre une dette du montant indiqué plus haut, l'envoie, puis fait comme si la réponse de la base n'était jamais arrivée : la dette reste « en attente ». Au prochain envoi, la base doit répondre « déjà reçue », sans doublon.</p>
+  <button id="bRenvoyer">Renvoyer la dernière opération déjà envoyée</button>
+  <p class="petit">La base doit répondre « déjà reçue » et le total en ligne ne doit pas changer.</p>
+  <button id="bRecuperer">E4 — Récupérer depuis la base</button>
+  <p class="petit">Sur un autre appareil : charge les opérations du client depuis la base. Refusé s'il reste des opérations en attente sur cet appareil.</p>
+  <button id="bEffacer" class="discret">Effacer cet essai sur cet appareil (la base n'est pas touchée)</button>
+</section>
+
+<section>
+  <h2>Journal</h2>
+  <div id="horsLigne" class="petit"></div>
+  <div id="journal"></div>
+  <button id="bCopier" class="discret">Copier le journal</button>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+var CLE_LOCALE = "golle-essai-e3-v1";   // carnet d'essai + liste d'attente, écrits ensemble
+var NOM_CLIENT = "Client E3 (A)";
+var $ = function (id) { return document.getElementById(id); };
+var sb = null, moi = null, commerce = null, clientId = null, envoiEnCours = false;
+
+// ---------- Journal (jamais de mot de passe, de clé ni de jeton) ----------
+function log(t) {
+  var h = new Date().toLocaleTimeString("fr-FR");
+  $("journal").textContent = h + "  " + t + "\n" + $("journal").textContent;
+}
+$("bCopier").onclick = function () {
+  var txt = "Gollé E3/E4 — " + navigator.userAgent + "\n" + $("journal").textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { log("Journal copié"); }, function () { log("Copie impossible : sélectionnez le texte à la main"); });
+};
+function fcfa(n) { return Number(n).toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " ") + " FCFA"; }
+function etat(id, texte, classe) { var e = $(id); e.hidden = false; e.textContent = texte; e.className = "etat " + classe; }
+
+// ---------- HTML-04 : seules les clés publiques sont acceptées ----------
+function clePublique(k) {
+  if (/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(k)) return true;
+  var p = k.split(".");
+  if (p.length === 3) {
+    try {
+      var json = JSON.parse(atob(p[1].replace(/-/g, "+").replace(/_/g, "/")));
+      return json && json.role === "anon";
+    } catch (e) { return false; }
+  }
+  return false;
+}
+function urlValide(u) { return /^https:\/\/[a-z0-9]{10,40}\.supabase\.co$/.test(u); }
+
+// ---------- HTML-03 : distinguer réseau, refus de sécurité, autres erreurs ----------
+function classer(err, status) {
+  var msg = String((err && (err.message || err.details)) || err || "");
+  var code = err && err.code ? String(err.code) : "";
+  if (!navigator.onLine || (!code && /fetch|network|load failed|timeout|abort/i.test(msg)) || status === 0)
+    return { type: "reseau", texte: "pas d'Internet" };
+  if (code === "42501" || status === 401 || status === 403 || /row-level security|permission denied|jwt/i.test(msg))
+    return { type: "securite", texte: "refus de sécurité (" + (code || status) + ") : " + msg };
+  if (code === "23514" || code === "23503" || code === "22P02")
+    return { type: "donnee", texte: "donnée refusée par la base (" + code + ") : " + msg };
+  return { type: "autre", texte: "erreur technique" + (code ? " (" + code + ")" : "") + " : " + msg };
+}
+
+// ---------- Stockage local : une seule écriture pour tout ----------
+function lire() {
+  try { var d = JSON.parse(localStorage.getItem(CLE_LOCALE) || "null"); if (d && Array.isArray(d.ops)) return d; } catch (e) {}
+  return null;
+}
+function ecrire(d) {
+  localStorage.setItem(CLE_LOCALE, JSON.stringify(d));   // lève une erreur si impossible : rien n'est alors affiché comme enregistré
+  var relu = lire();
+  if (!relu || relu.ops.length !== d.ops.length) throw new Error("Relecture différente après écriture");
+}
+function donnees() {
+  var d = lire();
+  if (!d) d = { compte: moi, clientId: clientId, ops: [] };
+  return d;
+}
+
+// ---------- Affichage ----------
+function afficher() {
+  var d = lire(), ops = d ? d.ops : [];
+  var tb = $("liste"); tb.innerHTML = "";
+  var total = 0, attente = 0, refus = 0, derniere = null;
+  ops.forEach(function (o) {
+    total += o.montant;
+    if (o.etat === "attente") attente++;
+    if (o.etat === "refusee") refus++;
+    if (o.etat === "envoyee") derniere = o;
+    var tr = document.createElement("tr");
+    var libelle = o.etat === "envoyee" ? "Sauvegardée en ligne" : o.etat === "attente" ? "En attente" : "Refusée : à vérifier";
+    tr.innerHTML = "<td>Dette " + o.id.slice(0, 8) + "</td><td class='m'>" + fcfa(o.montant) + "</td><td>" + libelle + "</td>";
+    tr.style.color = o.etat === "envoyee" ? "var(--vert)" : o.etat === "attente" ? "var(--orange)" : "var(--rouge)";
+    tb.appendChild(tr);
+  });
+  etat("soldeLocal", "Solde sur cet appareil : " + fcfa(total) + " (" + ops.length + " opération" + (ops.length > 1 ? "s" : "") + ")", "neutre");
+  if (refus) etat("synchroEtat", refus + " envoi(s) refusé(s) par la base : à vérifier", "refus");
+  else if (attente) etat("synchroEtat", attente + " opération(s) en attente d'Internet", "attente");
+  else if (ops.length) {
+    var t = d.dernierEnvoi ? new Date(d.dernierEnvoi).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
+    etat("synchroEtat", "Tout est sauvegardé en ligne" + (t ? " (dernier envoi à " + t + ")" : ""), "ok");
+  } else etat("synchroEtat", "Aucune opération sur cet appareil", "neutre");
+  $("bRenvoyer").disabled = !derniere;
+}
+
+// ---------- Projet ----------
+function chargerProjet() {
+  var u = "", k = "";
+  try { u = localStorage.getItem("essai-url") || ""; k = localStorage.getItem("essai-cle") || ""; } catch (e) {}
+  $("url").value = u; $("cle").value = k;
+  if (urlValide(u) && clePublique(k)) {
+    sb = supabase.createClient(u, k, { auth: { persistSession: true, storageKey: "golle-essai-e3-session" } });
+    $("projetResume").textContent = "Projet : " + u.replace("https://", "") + " (clé publique)";
+    return true;
+  }
+  $("projetDetails").open = true;
+  $("projetResume").textContent = "Projet non réglé.";
+  return false;
+}
+$("bProjet").onclick = function () {
+  var u = $("url").value.trim().replace(/\/+$/, ""), k = $("cle").value.trim();
+  if (!urlValide(u)) { log("Adresse refusée : elle doit ressembler à https://xxxx.supabase.co"); return; }
+  if (!clePublique(k)) { $("cle").value = ""; log("Clé refusée : seule une clé publique (sb_publishable_… ou anon) est acceptée"); return; }
+  localStorage.setItem("essai-url", u); localStorage.setItem("essai-cle", k);
+  log("Projet enregistré (clé publique acceptée)");
+  chargerProjet(); demarrer();
+};
+
+// ---------- Compte ----------
+$("bConnexion").onclick = async function () {
+  if (!sb) { log("Réglez d'abord le projet"); return; }
+  var chiffres = $("ident").value.replace(/\D/g, "");
+  if (chiffres.length === 9) chiffres = "221" + chiffres;
+  if (!/^221\d{9}$/.test(chiffres)) { log("Numéro invalide : 9 chiffres attendus"); return; }
+  var r = await sb.auth.signInWithPassword({ email: chiffres + "@tel.golle.app", password: $("mdp").value });
+  $("mdp").value = "";
+  if (r.error) { var c = classer(r.error, r.error.status); log("Connexion " + chiffres + " : refusée — " + c.texte); return; }
+  log("Connexion " + chiffres + " : réussie");
+  demarrer();
+};
+$("bDeconnexion").onclick = async function () {
+  await sb.auth.signOut(); moi = null; commerce = null; clientId = null;
+  log("Déconnecté"); montrerCompte(null);
+};
+function montrerCompte(email) {
+  $("formConnexion").hidden = !!email; $("bDeconnexion").hidden = !email;
+  etat("compteEtat", email ? "Connecté : " + email.split("@")[0] : "Non connecté", email ? "ok" : "neutre");
+}
+
+async function demarrer() {
+  if (!sb) return;
+  var s = await sb.auth.getSession();
+  var user = s.data && s.data.session && s.data.session.user;
+  if (!user) { montrerCompte(null); afficher(); return; }
+  moi = user.id; montrerCompte(user.email);
+  var d = lire();
+  if (d && d.compte && d.compte !== moi) {
+    etat("synchroEtat", "Cet appareil contient l'essai d'un autre compte : rien ne sera mélangé. Déconnectez-vous ou effacez l'essai local.", "refus");
+    log("Autre compte détecté sur cet appareil : envois bloqués");
+    moi = null; return;
+  }
+  if (d && d.clientId) clientId = d.clientId;
+  afficher();
+  if (navigator.onLine) await trouverClient();
+  await envoyer("demarrage");
+}
+
+// HTML-01 : on vérifie le commerce et le client attendus, pas seulement « une liste ».
+async function trouverClient() {
+  var r1 = await sb.rpc("essai_mon_commerce");
+  if (r1.error) { log("Mon commerce : " + classer(r1.error, r1.status).texte); return false; }
+  if (!r1.data) { log("Aucun commerce pour ce compte : NON CONFORME pour E3 (utilisez le compte A)"); return false; }
+  commerce = r1.data;
+  var r2 = await sb.from("essai_clients").select("id, commerce_id, nom");
+  if (r2.error) { log("Lecture des clients : " + classer(r2.error, r2.status).texte); return false; }
+  var etrangers = r2.data.filter(function (c) { return c.commerce_id !== commerce; });
+  if (etrangers.length) { log("ALERTE : " + etrangers.length + " client(s) d'un autre commerce visibles — À REGARDER"); return false; }
+  var cible = r2.data.filter(function (c) { return c.nom === NOM_CLIENT; });
+  if (cible.length !== 1) { log("« " + NOM_CLIENT + " » introuvable pour ce compte (" + r2.data.length + " client(s) visibles) : exécutez le script E3 et utilisez le compte A"); return false; }
+  if (clientId && clientId !== cible[0].id) { log("Le client enregistré sur cet appareil ne correspond plus à la base : effacez l'essai local"); return false; }
+  clientId = cible[0].id;
+  var d = donnees(); d.compte = moi; d.clientId = clientId; ecrire(d);
+  log("Client trouvé : " + NOM_CLIENT + " (" + r2.data.length + " clients visibles, tous de ce commerce)");
+  return true;
+}
+
+// ---------- E3 : enregistrer puis envoyer ----------
+$("bAjouter").onclick = async function () {
+  if (!moi) { log("Connectez-vous d'abord (compte A)"); return; }
+  if (!clientId) { log("Client E3 pas encore trouvé : il faut une première connexion avec Internet"); return; }
+  var m = parseInt($("montant").value.replace(/\D/g, ""), 10);
+  if (!(m > 0)) { log("Montant invalide"); return; }
+  var op = { id: crypto.randomUUID(), type: "dette", montant: m, date: new Date().toISOString().slice(0, 10), creeLe: new Date().toISOString(), etat: "attente" };
+  var d = donnees();
+  d.ops.push(op);
+  try { ecrire(d); } catch (e) { log("ÉCHEC d'enregistrement local : rien n'a été enregistré (" + e.message + ")"); return; }
+  log("Dette " + op.id.slice(0, 8) + " de " + fcfa(m) + " enregistrée sur l'appareil, en attente d'envoi");
+  afficher();
+  await envoyer("saisie");
+};
+$("bEnvoyer").onclick = function () { envoyer("bouton"); };
+
+async function envoyerUne(o) {
+  var r = await sb.rpc("essai_envoyer_operation", { p_id: o.id, p_client_id: clientId, p_type: o.type, p_montant: o.montant, p_date: o.date });
+  return r;
+}
+
+async function envoyer(origine) {
+  if (!sb || !moi || !clientId || envoiEnCours) return;
+  var d = lire(); if (!d) return;
+  var aEnvoyer = d.ops.filter(function (o) { return o.etat === "attente"; });
+  if (!aEnvoyer.length) { afficher(); return; }
+  if (!navigator.onLine) { log(aEnvoyer.length + " en attente : pas d'Internet, nouvel essai au retour du réseau"); afficher(); return; }
+  envoiEnCours = true;
+  try {
+    for (var i = 0; i < aEnvoyer.length; i++) {
+      var o = aEnvoyer[i];
+      var r = await envoyerUne(o);
+      d = lire(); var cible = d.ops.find(function (x) { return x.id === o.id; });
+      if (!cible) continue;
+      if (r.error) {
+        var c = classer(r.error, r.status);
+        if (c.type === "reseau") { log("Envoi " + o.id.slice(0, 8) + " : " + c.texte + ", reste en attente"); break; }
+        if (c.type === "autre") { log("Envoi " + o.id.slice(0, 8) + " : " + c.texte + ", reste en attente"); break; }
+        cible.etat = "refusee"; cible.detail = c.texte; ecrire(d);
+        log("Envoi " + o.id.slice(0, 8) + " : REFUSÉ — " + c.texte);
+        continue;
+      }
+      if (r.data === "nouvelle" || r.data === "deja_recue") {
+        cible.etat = "envoyee"; d.dernierEnvoi = new Date().toISOString(); ecrire(d);
+        log("Envoi " + o.id.slice(0, 8) + " : " + (r.data === "nouvelle" ? "reçue par la base" : "déjà reçue (pas de doublon)") + " — retirée de la liste d'attente");
+      } else {
+        cible.etat = "refusee"; cible.detail = "réponse " + r.data; ecrire(d);
+        log("Envoi " + o.id.slice(0, 8) + " : CONFLIT — même identifiant, contenu différent, rien remplacé");
+      }
+    }
+  } finally { envoiEnCours = false; afficher(); }
+}
+
+// ---------- Vérification technique : réponse perdue ----------
+$("bPerdre").onclick = async function () {
+  if (!moi || !clientId) { log("Connectez-vous d'abord (compte A)"); return; }
+  if (!navigator.onLine) { log("Il faut Internet pour cette vérification"); return; }
+  var m = parseInt($("montant").value.replace(/\D/g, ""), 10);
+  if (!(m > 0)) { log("Montant invalide"); return; }
+  envoiEnCours = true;   // bloque l'envoi automatique pendant la vérification
+  try {
+    var o = { id: crypto.randomUUID(), type: "dette", montant: m, date: new Date().toISOString().slice(0, 10), creeLe: new Date().toISOString(), etat: "attente" };
+    var d = donnees(); d.ops.push(o);
+    try { ecrire(d); } catch (e) { log("ÉCHEC d'enregistrement local : " + e.message); return; }
+    var r = await envoyerUne(o);
+    log("Dette " + o.id.slice(0, 8) + " de " + fcfa(m) + " envoyée ; réponse de la base volontairement ignorée (" + (r.error ? "erreur" : r.data) + "). Elle reste « en attente ».");
+  } finally { envoiEnCours = false; afficher(); }
+};
+$("bRenvoyer").onclick = async function () {
+  var d = lire(); var env = d ? d.ops.filter(function (x) { return x.etat === "envoyee"; }) : [];
+  if (!env.length) return;
+  var o = env[env.length - 1];
+  var r = await envoyerUne(o);
+  if (r.error) { log("Renvoi " + o.id.slice(0, 8) + " : " + classer(r.error, r.status).texte); return; }
+  log("Renvoi volontaire de " + o.id.slice(0, 8) + " : réponse « " + r.data + " » " + (r.data === "deja_recue" ? "— CONFORME (pas de doublon)" : "— À REGARDER"));
+};
+
+// ---------- Vérifier en ligne ----------
+$("bVerifier").onclick = async function () {
+  if (!sb || !moi || !clientId) { log("Connectez-vous d'abord"); return; }
+  var r = await sb.from("essai_operations").select("id, montant, client_id, commerce_id").eq("client_id", clientId);
+  if (r.error) { log("Vérification : " + classer(r.error, r.status).texte); return; }
+  var enLigne = r.data, totalLigne = 0, ids = {};
+  enLigne.forEach(function (o) { totalLigne += Number(o.montant); ids[o.id] = (ids[o.id] || 0) + 1; });
+  var doublons = Object.keys(ids).filter(function (k) { return ids[k] > 1; }).length;
+  var d = lire() || { ops: [] };
+  var totalLocal = d.ops.reduce(function (s, o) { return s + o.montant; }, 0);
+  var attente = d.ops.filter(function (o) { return o.etat !== "envoyee"; }).length;
+  var manquantes = d.ops.filter(function (o) { return o.etat === "envoyee" && !ids[o.id]; }).length;
+  var conforme = !doublons && !manquantes && !attente && totalLigne === totalLocal && enLigne.length === d.ops.length;
+  var txt = "Base : " + enLigne.length + " opération(s), " + fcfa(totalLigne) + ". Appareil : " + d.ops.length + " opération(s), " + fcfa(totalLocal) + ", " + attente + " non envoyée(s). Doublons : " + doublons + ".";
+  etat("verifEtat", txt + (conforme ? " CONFORME" : " À REGARDER"), conforme ? "ok" : "attente");
+  log("Vérification en ligne — " + txt + (conforme ? " CONFORME" : " À REGARDER"));
+};
+
+// ---------- E4 : récupérer depuis la base ----------
+$("bRecuperer").onclick = async function () {
+  if (!sb || !moi || !clientId) { log("Connectez-vous d'abord (compte A), avec Internet"); return; }
+  var d = lire();
+  if (d && d.ops.some(function (o) { return o.etat !== "envoyee"; })) { log("Récupération refusée : des opérations de cet appareil ne sont pas encore envoyées"); return; }
+  var r = await sb.from("essai_operations").select("id, type, montant, date_commerciale, recu_le").eq("client_id", clientId).order("recu_le");
+  if (r.error) { log("Récupération : " + classer(r.error, r.status).texte); return; }
+  var nv = { compte: moi, clientId: clientId, dernierEnvoi: d && d.dernierEnvoi, ops: r.data.map(function (o) { return { id: o.id, type: o.type, montant: Number(o.montant), date: o.date_commerciale, creeLe: o.recu_le, etat: "envoyee" }; }) };
+  try { ecrire(nv); } catch (e) { log("ÉCHEC d'enregistrement local : " + e.message); return; }
+  var total = nv.ops.reduce(function (s, o) { return s + o.montant; }, 0);
+  log("E4 : " + nv.ops.length + " opération(s) récupérée(s) depuis la base, " + fcfa(total));
+  afficher();
+};
+
+$("bEffacer").onclick = function () {
+  var d = lire();
+  if (d && d.ops.some(function (o) { return o.etat !== "envoyee"; }) && !confirm("Des opérations ne sont pas envoyées : elles seront perdues. Continuer ?")) return;
+  if (!confirm("Effacer l'essai sur cet appareil ? La base en ligne n'est pas touchée.")) return;
+  localStorage.removeItem(CLE_LOCALE); clientId = null;
+  log("Essai local effacé (la base n'est pas touchée)"); afficher(); demarrer();
+};
+
+// ---------- Envoi automatique ----------
+window.addEventListener("online", function () { log("Internet revenu : envoi automatique"); trouverClient().then(function () { envoyer("retour-reseau"); }); });
+window.addEventListener("offline", function () { log("Internet coupé"); afficher(); });
+setInterval(function () { envoyer("minuterie"); }, 20000);
+
+// ---------- Fonctionnement hors connexion de la page ----------
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw-synchro.js").then(function () { return navigator.serviceWorker.ready; })
+    .then(function () { $("horsLigne").textContent = "Page disponible hors connexion sur cet appareil."; })
+    .catch(function () { $("horsLigne").textContent = "Page NON disponible hors connexion (ne la rouvrez pas en mode avion)."; });
+}
+
+log("Page ouverte (" + (navigator.onLine ? "Internet présent" : "sans Internet") + ")");
+if (chargerProjet()) demarrer(); else afficher();
+</script>
+</body>
+</html>
