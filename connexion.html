@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Essai E1 et E2 — connexion Gollé (Supabase)</title>
+<style>
+  :root { --vert:#1f5c45; --rouge:#b3261e; --gris:#5f6b66; --bord:#d5ddd9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#16211c; background:#f6f8f7; font-size:17px; line-height:1.45; }
+  header { background:var(--vert); color:#fff; padding:16px; }
+  header h1 { margin:0; font-size:20px; } header p { margin:4px 0 0; font-size:14px; opacity:.9; }
+  main { max-width:620px; margin:0 auto; padding:12px; }
+  section { background:#fff; border:1px solid var(--bord); border-radius:12px; padding:14px; margin-bottom:12px; }
+  h2 { font-size:17px; margin:0 0 8px; }
+  label { display:block; font-size:14px; color:var(--gris); margin-top:8px; }
+  input { width:100%; padding:10px; border:1px solid var(--bord); border-radius:8px; min-height:46px; font:inherit; }
+  button { font:inherit; border-radius:10px; border:1px solid var(--vert); background:#fff; color:var(--vert); padding:10px 14px; min-height:48px; cursor:pointer; margin:6px 6px 0 0; }
+  button.plein { background:var(--vert); color:#fff; }
+  .ok { color:var(--vert); font-weight:600; } .ko { color:var(--rouge); font-weight:600; }
+  .petit { font-size:14px; color:var(--gris); }
+  .alerte { background:#fdecea; color:var(--rouge); border-radius:8px; padding:8px 10px; font-size:14px; }
+  pre { white-space:pre-wrap; font-size:13px; background:#f1f4f2; padding:8px; border-radius:8px; max-height:300px; overflow:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Essai E1 et E2 — connexion et séparation</h1>
+  <p>Page d'essai indépendante de Gollé. Données fictives uniquement.</p>
+</header>
+<main>
+
+<section>
+  <h2>1. Projet Supabase d'essai</h2>
+  <p class="alerte">Ne collez ici que l'adresse du projet et la clé <b>publique</b> (« publishable » ou « anon »). Jamais la clé secrète « service_role » ni « secret ».</p>
+  <label for="url">Adresse du projet (https://….supabase.co)</label>
+  <input id="url" autocomplete="off">
+  <label for="cle">Clé publique</label>
+  <input id="cle" autocomplete="off">
+  <button id="enreg" class="plein">Utiliser ce projet</button>
+  <p id="resProjet" class="petit"></p>
+</section>
+
+<section>
+  <h2>2. Compte du commerçant</h2>
+  <label for="num">Numéro de téléphone (fictif)</label>
+  <input id="num" inputmode="tel" placeholder="77 000 00 01">
+  <label for="mdp">Mot de passe (au moins 8 caractères)</label>
+  <input id="mdp" type="password" autocomplete="off">
+  <p class="petit">Identifiant utilisé : <span id="ident">—</span></p>
+  <button id="creer">Créer ce compte (essai E1)</button>
+  <button id="connecter" class="plein">Se connecter</button>
+  <button id="deconnecter">Se déconnecter</button>
+  <p id="resCompte" class="petit"></p>
+</section>
+
+<section>
+  <h2>3. Essais de séparation (E2, vus depuis le téléphone)</h2>
+  <button id="t1">Lire mes clients</button>
+  <button id="t2">Ajouter un client chez un autre commerce</button>
+  <button id="t3">Supprimer une opération</button>
+  <button id="t4">Modifier une opération</button>
+  <p id="resEssais" class="petit"></p>
+</section>
+
+<section>
+  <h2>4. Résultats</h2>
+  <button id="copier" class="plein">Copier tous les résultats</button>
+  <p id="resCopie" class="petit"></p>
+  <pre id="journal"></pre>
+</section>
+
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var journal = [], sb = null;
+  function log(t, ok) {
+    journal.push(new Date().toLocaleTimeString("fr-FR") + " — " + t);
+    $("journal").textContent = journal.join("\n");
+    return ok;
+  }
+  function afficher(id, texte, ok) { $(id).innerHTML = '<span class="' + (ok ? "ok" : "ko") + '"></span>'; $(id).firstChild.textContent = texte; }
+  function identifiant() {
+    var c = $("num").value.replace(/\D/g, "");
+    if (!c) return "";
+    if (c.length === 9) c = "221" + c;
+    return c + "@tel.golle.app";
+  }
+  $("num").oninput = function () { $("ident").textContent = identifiant() || "—"; };
+
+  try { $("url").value = localStorage.getItem("essai-url") || ""; $("cle").value = localStorage.getItem("essai-cle") || ""; } catch (e) {}
+  function preparer() {
+    var u = $("url").value.trim(), k = $("cle").value.trim();
+    if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(u)) { afficher("resProjet", "Adresse du projet invalide.", false); return false; }
+    if (/service_role|sb_secret_/.test(k) || /"role"\s*:\s*"service_role"/.test(atobSafe(k))) { afficher("resProjet", "Cette clé est secrète : ne l'utilisez pas ici. Prenez la clé publique.", false); log("Clé secrète refusée par la page"); return false; }
+    sb = window.supabase.createClient(u.replace(/\/$/, ""), k, { auth: { persistSession: false } });
+    try { localStorage.setItem("essai-url", u); localStorage.setItem("essai-cle", k); } catch (e) {}
+    afficher("resProjet", "Projet prêt.", true);
+    log("Projet utilisé : " + u.replace(/^https:\/\/([a-z0-9]{4})[a-z0-9-]*/, "https://$1…"));
+    return true;
+  }
+  function atobSafe(k) { try { return atob(k.split(".")[1] || ""); } catch (e) { return ""; } }
+  $("enreg").onclick = preparer;
+  function pret() { return sb || preparer(); }
+
+  $("creer").onclick = async function () {
+    if (!pret()) return;
+    var email = identifiant(), mdp = $("mdp").value;
+    if (!email || mdp.length < 8) { afficher("resCompte", "Numéro et mot de passe de 8 caractères requis.", false); return; }
+    var r = await sb.auth.signUp({ email: email, password: mdp });
+    if (r.error) { afficher("resCompte", "Création refusée : " + r.error.message, false); log("E1 création " + email + " : REFUSÉE (" + r.error.message + ")"); return; }
+    var connecte = !!(r.data && r.data.session);
+    afficher("resCompte", connecte ? "Compte créé et connecté immédiatement, sans e-mail." : "Compte créé, mais NON connecté : une confirmation par e-mail est encore exigée.", connecte);
+    log("E1 création " + email + " : " + (connecte ? "OK, connecté sans e-mail" : "créé mais confirmation e-mail exigée"));
+  };
+
+  $("connecter").onclick = async function () {
+    if (!pret()) return;
+    var email = identifiant(), mdp = $("mdp").value;
+    var r = await sb.auth.signInWithPassword({ email: email, password: mdp });
+    if (r.error) { afficher("resCompte", "Connexion refusée : " + r.error.message, false); log("E1 connexion " + email + " : REFUSÉE (" + r.error.message + ")"); return; }
+    afficher("resCompte", "Connecté en tant que " + email + ".", true);
+    log("E1 connexion " + email + " : OK");
+  };
+
+  $("deconnecter").onclick = async function () {
+    if (!pret()) return;
+    await sb.auth.signOut();
+    var r = await sb.from("essai_clients").select("nom");
+    var n = r.data ? r.data.length : 0;
+    var bon = !!r.error || n === 0;
+    afficher("resCompte", "Déconnecté. Clients visibles sans connexion : " + (r.error ? "accès refusé" : n), bon);
+    log("E2 lecture sans connexion : " + (r.error ? "refusée (" + r.error.message + ")" : n + " client(s)") + (bon ? " — CONFORME" : " — À REGARDER"));
+  };
+
+  $("t1").onclick = async function () {
+    if (!pret()) return;
+    var r = await sb.from("essai_clients").select("nom");
+    if (r.error) { afficher("resEssais", "Lecture refusée : " + r.error.message, false); log("E2 lire mes clients : erreur " + r.error.message); return; }
+    var noms = r.data.map(function (c) { return c.nom; });
+    var marques = {}; noms.forEach(function (n) { var m = n.match(/\((A|B)\)$/); if (m) marques[m[1]] = true; });
+    var etranger = Object.keys(marques).length > 1;
+    afficher("resEssais", noms.length + " client(s) : " + (noms.join(", ") || "aucun"), !etranger);
+    log("E2 lire mes clients : " + (noms.join(", ") || "aucun") + (etranger ? " — MÉLANGE DE COMMERCES : À REGARDER" : " — un seul commerce visible"));
+  };
+
+  $("t2").onclick = async function () {
+    if (!pret()) return;
+    var faux = (crypto.randomUUID ? crypto.randomUUID() : "00000000-0000-4000-8000-000000000000");
+    var r = await sb.from("essai_clients").insert({ commerce_id: faux, nom: "Intrus" });
+    afficher("resEssais", r.error ? "Refusé, comme attendu : " + r.error.message : "ACCEPTÉ : anormal", !!r.error);
+    log("E2 ajout chez un autre commerce : " + (r.error ? "refusé — CONFORME" : "ACCEPTÉ — À REGARDER"));
+  };
+
+  $("t3").onclick = async function () {
+    if (!pret()) return;
+    var r = await sb.from("essai_operations").delete().gt("montant", 0).select();
+    var bon = !!r.error || (r.data && r.data.length === 0);
+    afficher("resEssais", r.error ? "Refusé, comme attendu : " + r.error.message : (r.data.length + " opération(s) supprimée(s)"), bon);
+    log("E2 suppression d'opérations : " + (r.error ? "refusée — CONFORME" : r.data.length + " supprimée(s)" + (bon ? " — CONFORME" : " — À REGARDER")));
+  };
+
+  $("t4").onclick = async function () {
+    if (!pret()) return;
+    var r = await sb.from("essai_operations").update({ montant: 1 }).gt("montant", 0).select();
+    var bon = !!r.error || (r.data && r.data.length === 0);
+    afficher("resEssais", r.error ? "Refusé, comme attendu : " + r.error.message : (r.data.length + " opération(s) modifiée(s)"), bon);
+    log("E2 modification d'opérations : " + (r.error ? "refusée — CONFORME" : r.data.length + " modifiée(s)" + (bon ? " — CONFORME" : " — À REGARDER")));
+  };
+
+  $("copier").onclick = function () {
+    var texte = "ESSAIS E1/E2 GOLLÉ — " + new Date().toLocaleString("fr-FR") + "\n" + navigator.userAgent + "\n\n" + journal.join("\n");
+    function ok() { $("resCopie").innerHTML = '<span class="ok">Résultats copiés.</span>'; }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texte).then(ok, function () {});
+  };
+})();
+</script>
+</body>
+</html>
