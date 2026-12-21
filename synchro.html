@@ -123,6 +123,19 @@ function clePublique(k) {
   }
   return false;
 }
+// Retire espaces, retours à la ligne, caractères invisibles et guillemets ajoutés par un copier-coller (WhatsApp, e-mail).
+function nettoyer(t) { return String(t || "").replace(/[\s\u200B-\u200D\uFEFF\u00A0"'«»“”‘’`<>]/g, ""); }
+// Explique un refus sans jamais afficher la clé.
+function pourquoiRefusee(k) {
+  if (!k) return "la case est vide.";
+  if (/^sb_secret_/.test(k) || /service_role/.test(k)) return "c'est la clé SECRÈTE. Ne l'utilisez jamais ici. Prenez la clé « Publishable key ».";
+  if (/^sb_publishable_/.test(k)) {
+    var bad = k.slice(15).match(/[^A-Za-z0-9_-]/);
+    return "la clé publique semble incomplète ou abîmée (" + k.length + " caractères" + (bad ? ", caractère inattendu « " + bad[0] + " »" : "") + "). Recopiez-la en entier avec le bouton de copie de Supabase.";
+  }
+  if (/^eyJ/.test(k)) return "cette clé n'est pas la clé publique « anon ». Prenez la clé « Publishable key ».";
+  return "ce n'est pas une clé Supabase (elle commence par « " + k.slice(0, 4) + " », " + k.length + " caractères). La bonne clé commence par sb_publishable_.";
+}
 function urlValide(u) { return /^https:\/\/[a-z0-9]{10,40}\.supabase\.co$/.test(u); }
 
 // ---------- HTML-03 : distinguer réseau, refus de sécurité, autres erreurs ----------
@@ -195,9 +208,10 @@ function chargerProjet() {
   return false;
 }
 $("bProjet").onclick = function () {
-  var u = $("url").value.trim().replace(/\/+$/, ""), k = $("cle").value.trim();
-  if (!urlValide(u)) { log("Adresse refusée : elle doit ressembler à https://xxxx.supabase.co"); return; }
-  if (!clePublique(k)) { $("cle").value = ""; log("Clé refusée : seule une clé publique (sb_publishable_… ou anon) est acceptée"); return; }
+  var u = nettoyer($("url").value).replace(/\/+$/, ""), k = nettoyer($("cle").value);
+  if (!/^https?:\/\//.test(u) && /^[a-z0-9]{10,40}\.supabase\.co$/.test(u)) u = "https://" + u;
+  if (!urlValide(u)) { log("Adresse refusée : elle doit ressembler à https://xxxx.supabase.co (" + u.length + " caractères collés)"); return; }
+  if (!clePublique(k)) { $("cle").value = ""; log("Clé refusée : " + pourquoiRefusee(k)); return; }
   localStorage.setItem("essai-url", u); localStorage.setItem("essai-cle", k);
   log("Projet enregistré (clé publique acceptée)");
   chargerProjet(); demarrer();
