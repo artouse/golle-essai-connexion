@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Essai E5 bis : montant et prénoms à la voix (Gollé)</title>
+<style>
+  :root { --vert:#1f5c45; --vert-clair:#e6f0eb; --rouge:#b3261e; --orange:#b45309; --gris:#5f6b66; --bord:#d5ddd9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#16211c; background:#f6f8f7; font-size:16px; line-height:1.35; }
+  header { background:var(--vert); color:#fff; padding:8px 12px; font-size:13px; }
+  header b { font-size:15px; }
+  main { max-width:560px; margin:0 auto; padding:8px; }
+  .carte { background:#fff; border:1px solid var(--bord); border-radius:12px; padding:10px; margin-bottom:8px; }
+  .consigne { font-size:15px; color:var(--gris); }
+  .dire { font-size:22px; font-weight:700; margin:2px 0 6px; }
+  .clients { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .clients button { min-height:44px; padding:4px; font-size:14px; border-radius:10px; border:1px solid var(--vert); background:#fff; color:var(--vert); }
+  .clients button.choisi { background:var(--vert); color:#fff; font-weight:700; }
+  #parler { width:100%; min-height:76px; font-size:22px; font-weight:700; border-radius:14px; border:none; background:var(--vert); color:#fff; margin-top:8px; }
+  #parler.ecoute { background:var(--rouge); }
+  #parler.prepare { background:var(--orange); }
+  .montant { font-size:34px; font-weight:800; text-align:center; margin-top:6px; }
+  .lettres { text-align:center; font-size:16px; color:var(--gris); min-height:20px; }
+  .entendu { text-align:center; font-size:14px; color:var(--gris); min-height:18px; }
+  .alerte { background:#fce8e6; color:var(--rouge); font-weight:700; border-radius:8px; padding:6px 8px; margin-top:6px; font-size:15px; }
+  .resultat { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:8px; }
+  .resultat button { min-height:48px; font-size:15px; border-radius:10px; border:1px solid var(--vert); background:#fff; color:var(--vert); }
+  .resultat button.faux { border-color:var(--rouge); color:var(--rouge); }
+  .petit { font-size:13px; color:var(--gris); }
+  .serie { display:flex; gap:6px; }
+  .serie button { flex:1; min-height:40px; border-radius:10px; border:1px solid var(--vert); background:#fff; color:var(--vert); font-size:14px; }
+  .serie button.choisi { background:var(--vert-clair); font-weight:700; }
+  pre { white-space:pre-wrap; font-size:12px; background:#f1f4f2; padding:8px; border-radius:8px; max-height:200px; overflow:auto; }
+  #copier { width:100%; min-height:44px; border-radius:10px; border:1px solid var(--vert); background:#fff; color:var(--vert); font-size:15px; }
+</style>
+</head>
+<body>
+<header><b>Essai E5 bis</b> · page indépendante, données fictives, rien n'est enregistré</header>
+<main>
+  <div class="carte">
+    <div class="serie">
+      <button id="serieA" class="choisi">A · Toucher le client, dire le montant</button>
+      <button id="serieB">B · Dire prénom + montant</button>
+    </div>
+  </div>
+
+  <div class="carte">
+    <div class="consigne" id="consigne"></div>
+    <div class="dire" id="dire"></div>
+    <div class="clients" id="clients"></div>
+    <button id="parler">Appuyer et parler</button>
+    <div class="montant" id="montant">—</div>
+    <div class="lettres" id="lettres"></div>
+    <div class="entendu" id="entendu"></div>
+    <div id="alerte"></div>
+    <div class="resultat">
+      <button id="rJuste">Juste</button>
+      <button id="rCorrige">Juste au 2e essai</button>
+      <button id="rFaux" class="faux">Faux</button>
+    </div>
+    <div class="petit" id="progression" style="margin-top:6px"></div>
+  </div>
+
+  <div class="carte">
+    <button id="copier">Copier tous les résultats</button>
+    <pre id="journal"></pre>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var CLIENTS = ["Moussa Diop", "Awa Ndiaye", "Fatou Sow", "Mamadou Ba", "Aïssatou Diallo", "Ousmane Camara", "Khady Faye", "Ibrahima Sy"];
+  function norm(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, " ").replace(/-/g, " "); }
+  var UNITES = { zero:0, un:1, une:1, deux:2, trois:3, quatre:4, cinq:5, six:6, sept:7, huit:8, neuf:9, dix:10, onze:11, douze:12, treize:13, quatorze:14, quinze:15, seize:16, vingt:20, vingts:20, trente:30, quarante:40, cinquante:50, soixante:60 };
+  function montantEnLettres(mots) {
+    var total = 0, courant = 0, vu = false;
+    for (var i = 0; i < mots.length; i++) {
+      var m = mots[i];
+      if (m === "et") continue;
+      if (m === "quatre" && (mots[i + 1] === "vingt" || mots[i + 1] === "vingts")) { courant += 80; i++; vu = true; continue; }
+      if (Object.prototype.hasOwnProperty.call(UNITES, m)) { courant += UNITES[m]; vu = true; continue; }
+      if (m === "cent" || m === "cents") { courant = (courant || 1) * 100; vu = true; continue; }
+      if (m === "mille") { total += (courant || 1) * 1000; courant = 0; vu = true; continue; }
+      if (m === "million" || m === "millions") { total += (courant || 1) * 1000000; courant = 0; vu = true; continue; }
+      if (/^\d+$/.test(m)) { courant += Number(m); vu = true; continue; }
+      if (vu) break;
+    }
+    return vu ? total + courant : null;
+  }
+  function trouverMontant(texte) {
+    var t = norm(texte);
+    var chiffres = t.match(/\d{1,3}(?:[ .\u00a0\u202f]\d{3})+|\d+/g);
+    if (chiffres) {
+      var n = Number(chiffres.sort(function (a, b) { return b.length - a.length; })[0].replace(/[ .\u00a0\u202f]/g, ""));
+      var apres = t.slice(t.indexOf(chiffres[0]) + chiffres[0].length).split(/\s+/).filter(Boolean);
+      if (apres[0] === "mille") n = n * 1000;
+      if (n > 0) return n;
+    }
+    var mots = t.split(/\s+/).filter(Boolean);
+    for (var i = 0; i < mots.length; i++) {
+      var v = montantEnLettres(mots.slice(i));
+      if (v) return v;
+    }
+    return null;
+  }
+  function trouverType(texte) {
+    var t = norm(texte);
+    if (/(rembours|a paye|paye |verse|versement|a donne|regle)/.test(t + " ")) return "remboursement";
+    if (/(dette|doit|a pris|credit|emprunt|prend)/.test(t) || /(^|\s)(det|dett|dete|ted)/.test(t)) return "dette";
+    return "";
+  }
+  function trouverMoyen(texte) {
+    var t = norm(texte);
+    if (/wave|ouave|weave/.test(t)) return "Wave";
+    if (/orange|om\b|o m\b/.test(t)) return "Orange Money";
+    if (/espece|cash|liquide|en main/.test(t)) return "Espèces";
+    return "";
+  }
+  function distance(a, b) {
+    var d = []; for (var i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (var j = 1; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  }
+  function trouverClient(texte) {
+    var mots = norm(texte).split(/\s+/).filter(function (m) { return m.length > 1; });
+    var meilleur = null, score = 99;
+    CLIENTS.forEach(function (c) {
+      norm(c).split(/\s+/).forEach(function (partie) {
+        mots.forEach(function (m) {
+          var s = distance(m, partie);
+          var limite = partie.length <= 4 ? 1 : 2;
+          if (s <= limite && s < score) { score = s; meilleur = c; }
+          // A name glued to another word ("detmoussa") still counts, slightly less sure.
+          if (partie.length >= 4 && m.length > partie.length && m.indexOf(partie) !== -1 && 1 < score) { score = 1; meilleur = c; }
+        });
+      });
+    });
+    return { client: meilleur, exact: score === 0 };
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var PRENOMS = ["Moussa", "Awa", "Fatou", "Mamadou", "Aïssatou", "Ousmane", "Khady", "Ibrahima"];
+  var SERIE_A = [
+    { client: "Moussa", texte: "cinq mille" }, { client: "Awa", texte: "trois mille" },
+    { client: "Khady", texte: "soixante-quinze mille" }, { client: "Fatou", texte: "douze mille cinq cents" },
+    { client: "Ousmane", texte: "mille cinq cents" }, { client: "Aïssatou", texte: "deux mille" },
+    { client: "Mamadou", texte: "huit mille" }, { client: "Ibrahima", texte: "quatre cent mille" }
+  ];
+  var SERIE_B = [
+    { client: "Awa", texte: "Awa cinq mille" }, { client: "Aïssatou", texte: "Aïssatou trois mille" },
+    { client: "Khady", texte: "Khady douze mille" }, { client: "Ousmane", texte: "Ousmane deux mille" },
+    { client: "Mamadou", texte: "Mamadou mille cinq cents" }, { client: "Fatou", texte: "Fatou soixante-quinze mille" }
+  ];
+  var serie = "A", index = 0, choisi = null, journal = [], notes = { A: [], B: [] };
+  function heure() { return new Date().toLocaleTimeString("fr-FR"); }
+  function log(t) { journal.push(heure() + " — " + t); $("journal").textContent = journal.slice().reverse().join("\n"); }
+
+  // Number to French words, so a missing "mille" is easy to notice.
+  var U = ["zéro","un","deux","trois","quatre","cinq","six","sept","huit","neuf","dix","onze","douze","treize","quatorze","quinze","seize"];
+  function moinsDeCent(n) {
+    if (n <= 16) return U[n];
+    if (n < 20) return "dix-" + U[n - 10];
+    var d = Math.floor(n / 10), u = n % 10, D = { 2:"vingt", 3:"trente", 4:"quarante", 5:"cinquante", 6:"soixante" };
+    if (d === 7 || d === 9) return (d === 7 ? "soixante" : "quatre-vingt") + (n % 20 === 11 && d === 7 ? "-et-onze" : "-" + moinsDeCent(10 + u));
+    if (d === 8) return "quatre-vingt" + (u ? "-" + U[u] : "s");
+    return D[d] + (u === 1 ? "-et-un" : u ? "-" + U[u] : "");
+  }
+  function moinsDeMille(n) {
+    var c = Math.floor(n / 100), r = n % 100, t = "";
+    if (c) t = (c > 1 ? U[c] + " " : "") + "cent" + (c > 1 && !r ? "s" : "");
+    if (r) t += (t ? " " : "") + moinsDeCent(r);
+    return t;
+  }
+  function enLettres(n) {
+    if (!n) return "";
+    var m = Math.floor(n / 1000000), k = Math.floor((n % 1000000) / 1000), r = n % 1000, t = [];
+    if (m) t.push(moinsDeMille(m) + " million" + (m > 1 ? "s" : ""));
+    if (k) t.push(k === 1 ? "mille" : moinsDeMille(k).replace(/cents$/, "cent") + " mille");
+    if (r) t.push(moinsDeMille(r));
+    return t.join(" ");
+  }
+  window.__enLettres = enLettres;
+
+  // One sound context, reused: the beep keeps working after many tries.
+  var ctx = null;
+  function signal() {
+    try { if (navigator.vibrate) navigator.vibrate(120); } catch (e) {}
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      if (!ctx) ctx = new AC();
+      if (ctx.state === "suspended") ctx.resume();
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; g.gain.value = 0.2; o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + 0.15);
+    } catch (e) {}
+  }
+
+  function items() { return serie === "A" ? SERIE_A : SERIE_B; }
+  function afficher() {
+    var it = items()[index];
+    $("serieA").classList.toggle("choisi", serie === "A"); $("serieB").classList.toggle("choisi", serie === "B");
+    if (!it) {
+      $("consigne").textContent = "Série " + serie + " terminée.";
+      $("dire").textContent = serie === "A" ? "Passez à la série B, ou copiez les résultats." : "Copiez les résultats.";
+    } else if (serie === "A") {
+      $("consigne").textContent = "Touchez " + it.client + ", puis « Appuyer et parler », attendez « Parlez maintenant » et dites :";
+      $("dire").textContent = "« " + it.texte + " »";
+    } else {
+      $("consigne").textContent = "Ne touchez aucun client. Appuyez, attendez « Parlez maintenant » et dites :";
+      $("dire").textContent = "« " + it.texte + " »";
+    }
+    $("montant").textContent = "—"; $("lettres").textContent = ""; $("entendu").textContent = ""; $("alerte").innerHTML = "";
+    choisi = null; dessinerClients();
+    var n = notes[serie].filter(Boolean).length;
+    $("progression").textContent = "Série " + serie + " : " + Math.min(index + 1, items().length) + " sur " + items().length + " · notés : " + n;
+  }
+  function dessinerClients() {
+    var box = $("clients"); box.innerHTML = "";
+    PRENOMS.forEach(function (p) {
+      var b = document.createElement("button"); b.textContent = p;
+      if (p === choisi) b.className = "choisi";
+      b.onclick = function () { choisi = p; dessinerClients(); };
+      box.appendChild(b);
+    });
+  }
+  $("serieA").onclick = function () { serie = "A"; index = notes.A.length; afficher(); };
+  $("serieB").onclick = function () { serie = "B"; index = notes.B.length; afficher(); log("Début de la série B (prénom + montant)"); };
+
+  // Recognition, keeping every intermediate result.
+  var Reco = window.SpeechRecognition || window.webkitSpeechRecognition || null, reco = null, ecoute = false;
+  log("Navigateur : " + navigator.userAgent);
+  log("Reconnaissance vocale présente : " + (Reco ? "oui" : "non") + " · Internet : " + (navigator.onLine ? "oui" : "non"));
+  $("parler").onclick = function () {
+    if (!Reco) { log("Pas de reconnaissance vocale dans ce navigateur"); return; }
+    if (ecoute && reco) { reco.stop(); return; }
+    var it = items()[index]; if (!it) return;
+    if (serie === "A" && !choisi) { $("alerte").innerHTML = '<div class="alerte">Touchez d\'abord le client.</div>'; return; }
+    if (ctx && ctx.state === "suspended") ctx.resume();
+    reco = new Reco(); reco.lang = "fr-FR"; reco.interimResults = true; reco.maxAlternatives = 3; reco.continuous = false;
+    var intermediaires = [], debut = Date.now();
+    $("parler").className = "prepare"; $("parler").textContent = "Un instant…";
+    reco.onstart = function () { ecoute = true; signal(); $("parler").className = "ecoute"; $("parler").textContent = "Parlez maintenant"; $("montant").textContent = "…"; $("lettres").textContent = ""; $("entendu").textContent = ""; $("alerte").innerHTML = ""; };
+    reco.onresult = function (ev) {
+      var res = ev.results[ev.results.length - 1], txt = res[0].transcript;
+      $("entendu").textContent = "Entendu : « " + txt + " »";
+      if (!res.isFinal) { if (intermediaires[intermediaires.length - 1] !== txt) intermediaires.push(txt); return; }
+      var alts = []; for (var k = 0; k < res.length; k++) alts.push(res[k].transcript + (res[k].confidence ? " (" + Math.round(res[k].confidence * 100) + " %)" : ""));
+      var m = trouverMontant(txt), maxInter = 0;
+      intermediaires.forEach(function (t) { var v = trouverMontant(t); if (v && v > maxInter) maxInter = v; });
+      $("montant").textContent = m ? m.toLocaleString("fr-FR") + " FCFA" : "?";
+      $("lettres").textContent = m ? enLettres(m) + " francs" : "Montant non compris";
+      var alerte = [];
+      if (maxInter && m && maxInter > m) alerte.push("Le téléphone avait d'abord entendu " + maxInter.toLocaleString("fr-FR") + " FCFA.");
+      if (m && m < 100) alerte.push("Montant très petit : vérifiez qu'il ne manque pas « mille ».");
+      $("alerte").innerHTML = alerte.length ? '<div class="alerte">' + alerte.join("<br>") + "</div>" : "";
+      var ligne = "Série " + serie + " n° " + (index + 1) + " [" + ((Date.now() - debut) / 1000).toFixed(1) + " s] attendu « " + it.texte + " »" + (serie === "A" ? " (client touché : " + choisi + ")" : "") + " · final : « " + alts.join(" | ") + " » · montant=" + (m || "?");
+      if (intermediaires.length) ligne += " · pendant l'écoute : « " + intermediaires.slice(-4).join(" → ") + " »";
+      if (alerte.length) ligne += " · ALERTE : " + alerte.join(" ");
+      if (serie === "B") { var c = trouverClient(txt); ligne += " · client reconnu=" + (c.client ? c.client + (c.exact ? "" : " (proche)") : "aucun"); $("entendu").textContent += c.client ? " · client : " + c.client.split(" ")[0] : " · client non reconnu"; }
+      log(ligne);
+    };
+    reco.onerror = function (ev) { log("Erreur reconnaissance : " + ev.error); $("alerte").innerHTML = '<div class="alerte">Erreur : ' + ev.error + "</div>"; };
+    reco.onend = function () { ecoute = false; $("parler").className = ""; $("parler").textContent = "Appuyer et parler"; };
+    try { reco.start(); } catch (e) { log("Démarrage impossible : " + e.name); $("parler").className = ""; $("parler").textContent = "Appuyer et parler"; }
+  };
+
+  function noter(valeur) {
+    var it = items()[index]; if (!it) return;
+    notes[serie][index] = valeur; log("Série " + serie + " n° " + (index + 1) + " (« " + it.texte + " ») : " + valeur);
+    index++; afficher();
+  }
+  $("rJuste").onclick = function () { noter("Juste"); };
+  $("rCorrige").onclick = function () { noter("Juste au 2e essai"); };
+  $("rFaux").onclick = function () { noter("Faux"); };
+
+  function bilan(s) {
+    var n = notes[s].filter(Boolean), c = function (v) { return n.filter(function (x) { return x === v; }).length; };
+    return "Série " + s + " : " + n.length + " notés — juste : " + c("Juste") + ", au 2e essai : " + c("Juste au 2e essai") + ", faux : " + c("Faux");
+  }
+  $("copier").onclick = function () {
+    var txt = "ESSAI E5 BIS GOLLÉ — " + new Date().toLocaleString("fr-FR") + "\n" + bilan("A") + "\n" + bilan("B") + "\n\n" + journal.join("\n");
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { log("Résultats copiés"); }, function () { log("Copie impossible : sélectionnez le texte à la main"); });
+  };
+  afficher();
+})();
+</script>
+</body>
+</html>
