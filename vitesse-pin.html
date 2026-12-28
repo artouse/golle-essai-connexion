@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gollé — Vitesse du code PIN</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 20px; background: #f6f7f5; color: #1c2b24; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { line-height: 1.45; }
+  .note { font-size: 14px; color: #4d5a53; }
+  button { width: 100%; font-size: 19px; font-weight: 700; padding: 16px; border: 0; border-radius: 10px; background: #1e5b45; color: #fff; margin: 12px 0; }
+  button:disabled { opacity: .5; }
+  .box { background: #fff; border: 1px solid #dfe5e1; border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
+  .big { font-size: 26px; font-weight: 800; }
+  .ok { color: #1e5b45; } .mid { color: #8a5a00; } .bad { color: #b42318; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 4px 0; } td:last-child { text-align: right; font-weight: 600; }
+  pre { white-space: pre-wrap; font-size: 13px; background: #eef2ef; padding: 10px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<h1>Vitesse du code PIN</h1>
+<p class="note">Page d’essai de Gollé. Elle fait <strong>exactement le même calcul</strong> que Gollé quand on tape le code PIN (PBKDF2-SHA-256, 600 000 tours), sur un code fictif. Elle n’envoie rien et n’enregistre rien.</p>
+<button id="go">Mesurer (3 essais)</button>
+<div id="out"></div>
+<script>
+const ITERATIONS = 600000; // même valeur que Gollé (protection/model.ts)
+const out = document.getElementById("out");
+const go = document.getElementById("go");
+async function once() {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("2468"), "PBKDF2", false, ["deriveBits"]);
+  const start = performance.now();
+  await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: ITERATIONS }, key, 256);
+  return performance.now() - start;
+}
+function verdict(ms) {
+  if (ms < 1000) return ["ok", "Rapide : moins d’une seconde. Rien à changer."];
+  if (ms < 3000) return ["mid", "Acceptable : entre 1 et 3 secondes. On note, rien d’urgent."];
+  return ["bad", "Lent : plus de 3 secondes. À signaler à Claude et ChatGPT."];
+}
+go.addEventListener("click", async () => {
+  go.disabled = true;
+  out.innerHTML = '<div class="box">Calcul en cours… ne quittez pas la page.</div>';
+  try {
+    const times = [];
+    for (let i = 0; i < 3; i++) times.push(await once());
+    const sorted = [...times].sort((a, b) => a - b);
+    const median = sorted[1];
+    const [tone, text] = verdict(median);
+    const info = [
+      "Gollé — vitesse du code PIN",
+      "Essais (ms) : " + times.map((t) => Math.round(t)).join(" / "),
+      "Médiane : " + Math.round(median) + " ms",
+      "Cœurs : " + (navigator.hardwareConcurrency || "?") + " · Mémoire : " + (navigator.deviceMemory ? navigator.deviceMemory + " Go" : "?"),
+      "Navigateur : " + navigator.userAgent,
+    ].join("\n");
+    out.innerHTML =
+      '<div class="box"><div class="big ' + tone + '">' + (median / 1000).toFixed(1).replace(".", ",") + " s</div>" +
+      '<p class="' + tone + '">' + text + "</p>" +
+      "<table>" + times.map((t, i) => "<tr><td>Essai " + (i + 1) + "</td><td>" + Math.round(t) + " ms</td></tr>").join("") + "</table></div>" +
+      '<div class="box"><p class="note">Copiez ce rapport et envoyez-le (il ne contient aucune donnée de Gollé) :</p><pre id="rep"></pre>' +
+      '<button id="copy">Copier le rapport</button></div>';
+    document.getElementById("rep").textContent = info;
+    document.getElementById("copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(info); document.getElementById("copy").textContent = "Copié"; }
+      catch { document.getElementById("copy").textContent = "Copie impossible : sélectionnez le texte"; }
+    });
+  } catch (e) {
+    out.innerHTML = '<div class="box bad">Mesure impossible sur ce navigateur : ' + (e && e.message ? e.message : e) + "</div>";
+  } finally {
+    go.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
