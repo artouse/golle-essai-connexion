@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gollé — Essai PRE-03 : message de preuve WhatsApp</title>
+<style>
+  :root { --vert:#1f5c45; --vert-clair:#e6f0eb; --rouge:#b3261e; --gris:#5f6b66; --bord:#d5ddd9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#16211c; background:#f6f8f7; line-height:1.4; }
+  header { background:var(--vert); color:#fff; padding:10px 14px; }
+  header b { font-size:17px; }
+  header div { font-size:13px; opacity:.9; }
+  main { max-width:560px; margin:0 auto; padding:10px; }
+  section { background:#fff; border:1px solid var(--bord); border-radius:12px; padding:12px; margin-bottom:10px; }
+  h2 { font-size:16px; margin:0 0 8px; }
+  label { display:block; font-size:14px; color:var(--gris); margin-top:8px; }
+  input, textarea { width:100%; font-size:17px; padding:10px; border:1px solid #b9c4bf; border-radius:10px; background:#fff; font-family:inherit; }
+  .types { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .types button, .moyens button { min-height:48px; border-radius:10px; border:1px solid var(--vert); background:#fff; color:var(--vert); font-size:14px; font-weight:600; }
+  .types button.choisi, .moyens button.choisi { background:var(--vert); color:#fff; }
+  .moyens { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .erreur { color:var(--rouge); font-weight:600; font-size:14px; margin-top:4px; min-height:0; }
+  .ok { color:var(--vert); font-size:14px; margin-top:4px; }
+  .calcul { background:var(--vert-clair); border-radius:10px; padding:10px; margin-top:10px; font-size:15px; }
+  .calcul b { font-size:18px; }
+  textarea { min-height:150px; font-size:16px; }
+  .principal { width:100%; min-height:56px; margin-top:10px; border:none; border-radius:12px; background:#1fa855; color:#fff; font-size:18px; font-weight:700; }
+  .secondaire { width:100%; min-height:48px; margin-top:8px; border:1px solid var(--vert); border-radius:12px; background:#fff; color:var(--vert); font-size:16px; font-weight:600; }
+  .principal:disabled, .secondaire:disabled { opacity:.45; }
+  .info { font-size:14px; color:var(--gris); margin-top:8px; }
+  .etat { margin-top:10px; padding:10px; border-radius:10px; background:#fff4e5; color:#7a4a00; font-size:15px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <b>Gollé — essai du message de preuve WhatsApp</b>
+  <div>Page d'essai indépendante · données fictives · rien n'est enregistré ni envoyé par cette page</div>
+</header>
+<main>
+  <section>
+    <h2>1. Commerce et client (fictifs)</h2>
+    <label for="commerce">Nom du commerce</label>
+    <input id="commerce" value="Boutique Diallo (essai)" autocomplete="off">
+    <label for="client">Prénom et nom du client</label>
+    <input id="client" value="Awa Ndiaye" autocomplete="off">
+    <label for="tel">Numéro WhatsApp du client (numéro de test autorisé)</label>
+    <input id="tel" inputmode="tel" placeholder="77 123 45 67 ou +221 77 123 45 67" autocomplete="off">
+    <div id="telEtat" class="info"></div>
+  </section>
+
+  <section>
+    <h2>2. Opération</h2>
+    <div class="types">
+      <button id="tDette" class="choisi">Nouvelle dette</button>
+      <button id="tPartiel">Paiement partiel</button>
+      <button id="tTotal">Paiement de tout</button>
+    </div>
+    <label for="avant">Dette avant l'opération (FCFA)</label>
+    <input id="avant" inputmode="numeric" value="12 500" autocomplete="off">
+    <div id="avantErr" class="erreur"></div>
+    <div id="blocMontant">
+      <label for="montant">Montant de l'opération (FCFA)</label>
+      <input id="montant" inputmode="numeric" value="5 000" autocomplete="off">
+      <div id="montantErr" class="erreur"></div>
+    </div>
+    <div id="blocMoyen" style="display:none">
+      <label>Payé par</label>
+      <div class="moyens">
+        <button data-moyen="en espèces" class="choisi">Espèces</button>
+        <button data-moyen="par Wave">Wave</button>
+        <button data-moyen="par Orange Money">Orange Money</button>
+      </div>
+    </div>
+    <div id="calcul" class="calcul"></div>
+  </section>
+
+  <section>
+    <h2>3. Message préparé</h2>
+    <label for="message">Vous pouvez le relire et le modifier avant de l'envoyer.</label>
+    <textarea id="message"></textarea>
+    <button id="ouvrir" class="principal">Ouvrir WhatsApp avec ce message</button>
+    <button id="copier" class="secondaire">Copier le message</button>
+    <div id="etat" class="etat"></div>
+    <p class="info">Le message n'est <b>pas envoyé</b> par cette page. WhatsApp s'ouvre avec le texte prêt : c'est vous qui touchez « Envoyer », ou pas. Cette page ne peut pas savoir si le message est parti ni s'il a été lu.</p>
+  </section>
+</main>
+<script>
+"use strict";
+var $ = function (id) { return document.getElementById(id); };
+var type = "dette", moyen = "en espèces", messageModifie = false;
+
+// Numéro sénégalais : 9 chiffres commençant par 7 (mobile) ou 3 (fixe),
+// avec ou sans +221 / 00221 / 221, avec ou sans espaces, points ou tirets.
+function numeroSenegal(texte) {
+  var t = String(texte || "").trim();
+  if (!t) return { ok: false, raison: "vide" };
+  if (/[^\d\s+().-]/.test(t)) return { ok: false, raison: "Le numéro contient des lettres ou des signes inattendus." };
+  var d = t.replace(/\D/g, "");
+  if (t.replace(/[\s(]/g, "").lastIndexOf("+") > 0) return { ok: false, raison: "Le signe + doit être au début." };
+  var international = /^\(?\+/.test(t) || d.indexOf("00") === 0;
+  if (d.indexOf("00") === 0) d = d.slice(2);
+  if (international && d.indexOf("221") !== 0) {
+    // Numéro d'un autre pays (diaspora, numéro de test en France…) : indicatif obligatoire.
+    if (d.length < 8 || d.length > 15) return { ok: false, raison: "Numéro étranger incomplet : indicatif du pays puis numéro, par exemple +33 6 12 34 56 78." };
+    return { ok: true, international: d, affiche: "+" + d + " (numéro hors Sénégal)" };
+  }
+  if (d.indexOf("221") === 0 && d.length === 12) d = d.slice(3);
+  if (d.length !== 9) return { ok: false, raison: "Il faut 9 chiffres après +221 (par exemple 77 123 45 67)." };
+  if (!/^[73]/.test(d)) return { ok: false, raison: "Un numéro sénégalais commence par 7 (mobile) ou 3 (fixe)." };
+  return { ok: true, international: "221" + d, affiche: "+221 " + d.slice(0, 2) + " " + d.slice(2, 5) + " " + d.slice(5, 7) + " " + d.slice(7) };
+}
+window.numeroSenegal = numeroSenegal;
+
+// Montant : chiffres et espaces seulement, comme dans Gollé 0.3.12.
+function montant(texte) {
+  var t = String(texte || "").replace(/[\s\u00a0\u202f]/g, "").replace(/(f\s*cfa|fcfa|cfa)$/i, "");
+  if (t === "") return { ok: false, raison: "Saisissez un montant." };
+  if (/[.,]/.test(t)) return { ok: false, raison: "Tapez le montant sans point ni virgule." };
+  if (!/^\d+$/.test(t)) return { ok: false, raison: "Tapez seulement des chiffres." };
+  return { ok: true, valeur: Number(t) };
+}
+var fcfa = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " FCFA"; };
+var dateDuJour = function () {
+  return new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Dakar" });
+};
+var prenom = function (nom) { return String(nom || "").trim().split(/\s+/)[0] || "Madame, Monsieur"; };
+
+// Le texte ne dit jamais « envoyé » ni « reçu par WhatsApp » : il confirme une opération notée par le commerce.
+function preparer(o) {
+  var entete = "Bonjour " + prenom(o.client) + ",\n";
+  var pied = "\n\n" + o.commerce + "\n(Message d'essai : données fictives)";
+  if (o.type === "dette")
+    return entete + o.commerce + " a noté une nouvelle dette de " + fcfa(o.montant) + " le " + o.date + ".\n" +
+      "Dette avant : " + fcfa(o.avant) + "\nTotal à payer maintenant : " + fcfa(o.avant + o.montant) + pied;
+  var reste = o.avant - o.montant;
+  var ligne = o.commerce + " a noté votre paiement de " + fcfa(o.montant) + " " + o.moyen + " le " + o.date + ".\n" +
+    "Dette avant : " + fcfa(o.avant) + "\nReste à payer : " + fcfa(reste);
+  if (reste === 0) ligne += "\nVotre dette est entièrement payée. Merci !";
+  else ligne += "\nMerci.";
+  return entete + ligne + pied;
+}
+window.preparer = preparer;
+
+function lire() {
+  var tel = numeroSenegal($("tel").value);
+  var a = montant($("avant").value);
+  var m = type === "total" ? (a.ok ? { ok: true, valeur: a.valeur } : a) : montant($("montant").value);
+  var erreurs = { avant: "", montant: "" };
+  if (!a.ok) erreurs.avant = a.raison;
+  if (type !== "total" && !m.ok) erreurs.montant = m.raison;
+  if (a.ok && m.ok) {
+    if (type !== "dette" && a.valeur === 0) erreurs.avant = "Ce client n'a pas de dette : rien à rembourser.";
+    if (type !== "total" && m.valeur === 0) erreurs.montant = "Le montant doit être supérieur à 0.";
+    if (type === "partiel" && m.valeur >= a.valeur && a.valeur > 0)
+      erreurs.montant = m.valeur === a.valeur ? "C'est toute la dette : choisissez « Paiement de tout »." : "Le paiement dépasse la dette (" + fcfa(a.valeur) + ").";
+  }
+  return { tel: tel, avant: a, montant: m, erreurs: erreurs, valide: !erreurs.avant && !erreurs.montant && a.ok && m.ok };
+}
+
+function afficher() {
+  var r = lire();
+  $("telEtat").textContent = r.tel.ok ? "Numéro reconnu : " + r.tel.affiche : (r.tel.raison === "vide" ? "Numéro à saisir." : r.tel.raison);
+  $("telEtat").className = r.tel.ok ? "ok" : (r.tel.raison === "vide" ? "info" : "erreur");
+  $("avantErr").textContent = r.erreurs.avant;
+  $("montantErr").textContent = r.erreurs.montant;
+  $("blocMontant").style.display = type === "total" ? "none" : "";
+  $("blocMoyen").style.display = type === "dette" ? "none" : "";
+  if (r.valide) {
+    var apres = type === "dette" ? r.avant.valeur + r.montant.valeur : r.avant.valeur - r.montant.valeur;
+    $("calcul").innerHTML = (type === "dette" ? "Nouvelle dette : <b>" : "Paiement : <b>") + fcfa(r.montant.valeur) +
+      "</b><br>" + (type === "dette" ? "Total à payer : <b>" : "Reste à payer : <b>") + fcfa(apres) + "</b>";
+    if (!messageModifie)
+      $("message").value = preparer({ type: type, client: $("client").value, commerce: $("commerce").value.trim() || "Votre commerce", montant: r.montant.valeur, avant: r.avant.valeur, moyen: moyen, date: dateDuJour() });
+  } else {
+    $("calcul").textContent = "Corrigez les montants pour préparer le message.";
+    if (!messageModifie) $("message").value = "";
+  }
+  $("ouvrir").disabled = !(r.valide && r.tel.ok && $("message").value.trim());
+  $("copier").disabled = !$("message").value.trim();
+}
+
+function choisirType(t) {
+  type = t; messageModifie = false;
+  ["tDette", "tPartiel", "tTotal"].forEach(function (id) { $(id).classList.remove("choisi"); });
+  $({ dette: "tDette", partiel: "tPartiel", total: "tTotal" }[t]).classList.add("choisi");
+  if (t === "partiel" && $("montant").value === "") $("montant").value = "5 000";
+  afficher();
+}
+$("tDette").onclick = function () { choisirType("dette"); };
+$("tPartiel").onclick = function () { choisirType("partiel"); };
+$("tTotal").onclick = function () { choisirType("total"); };
+document.querySelectorAll(".moyens button").forEach(function (b) {
+  b.onclick = function () {
+    document.querySelectorAll(".moyens button").forEach(function (x) { x.classList.remove("choisi"); });
+    b.classList.add("choisi"); moyen = b.getAttribute("data-moyen"); messageModifie = false; afficher();
+  };
+});
+["commerce", "client", "tel", "avant", "montant"].forEach(function (id) {
+  $(id).addEventListener("input", function () { if (id !== "tel") messageModifie = false; afficher(); });
+});
+$("message").addEventListener("input", function () { messageModifie = true; afficher(); });
+
+function etat(texte) { $("etat").style.display = "block"; $("etat").textContent = texte; }
+$("ouvrir").onclick = function () {
+  var r = lire(); if (!r.valide || !r.tel.ok) return;
+  var lien = "https://wa.me/" + r.tel.international + "?text=" + encodeURIComponent($("message").value);
+  etat("WhatsApp va s'ouvrir avec le message prêt pour " + r.tel.affiche + ". Rien n'est encore envoyé : vérifiez le texte dans WhatsApp, puis touchez Envoyer si vous le souhaitez. Si WhatsApp ne s'ouvre pas, utilisez « Copier le message ».");
+  window.location.href = lien;
+};
+$("copier").onclick = function () {
+  var texte = $("message").value;
+  var repli = function () {
+    $("message").focus(); $("message").select();
+    etat("Copie automatique impossible : le texte est sélectionné, faites un appui long puis « Copier ».");
+  };
+  if (navigator.clipboard && window.isSecureContext)
+    navigator.clipboard.writeText(texte).then(function () {
+      etat("Message copié. Collez-le dans WhatsApp (appui long dans la zone de texte, puis « Coller »). Rien n'est envoyé tant que vous ne touchez pas Envoyer.");
+    }, repli);
+  else repli();
+};
+afficher();
+</script>
+</body>
+</html>
